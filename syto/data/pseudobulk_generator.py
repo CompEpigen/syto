@@ -34,16 +34,20 @@ from syto.data.pseudobulk_hdf5_utils import (
 _module_logger = logging.getLogger(__name__)
 
 
-def build_target_columns(num_prediction_classes: int = 39) -> List[str]:
+def build_target_columns(
+    num_prediction_classes: int = 39, grg_label_column: str = "dmr_ctype_label"
+) -> List[str]:
     """Build the default list of target columns for GRG-aggregated output.
 
     Args:
         num_prediction_classes: Number of classifier output classes.
+        grg_label_column: The GR-group column the reads are aggregated by; it
+            identifies each output row, so it is always kept.
 
     Returns:
         List of column names to keep in aggregated output.
     """
-    cols = ["dmr_ctype_label", "dmr_ctype"]
+    cols = list(dict.fromkeys([grg_label_column, "dmr_ctype_label", "dmr_ctype"]))
     cols += [f"prediction_{i}_wavg" for i in range(num_prediction_classes)]
     cols += ["methylation_level_wavg", "total_weight", "n_reads"]
     return cols
@@ -248,7 +252,7 @@ class PseudobulkGenerator:
         self.n_gr_groups = len(parameters.gr_groups_mapping)
         # Default to legacy target columns if not specified
         self.columns_to_keep = columns_to_keep or build_target_columns(
-            self.num_prediction_classes
+            self.num_prediction_classes, grg_label_column
         )
         self.logger = logger
 
