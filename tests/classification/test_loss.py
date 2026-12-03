@@ -228,6 +228,37 @@ class TestFocalLoss(unittest.TestCase):
         self.assertIsInstance(loss, torch.Tensor)
         self.assertGreaterEqual(loss.item(), 0)
 
+    def test_focal_loss_class_defaults_match_function(self):
+        inputs = torch.randn(10, 2)
+        targets = torch.randint(0, 2, (10, 2)).float()
+        self.assertTrue(
+            torch.allclose(
+                FocalLoss()(inputs, targets),
+                sigmoid_focal_loss(inputs, targets, reduction="mean"),
+            )
+        )
+
+    def test_alpha_and_gamma_are_forwarded(self):
+        inputs = torch.randn(10, 2)
+        targets = torch.randint(0, 2, (10, 2)).float()
+        got = FocalLoss(alpha=0.25, gamma=1.0)(inputs, targets)
+        want = sigmoid_focal_loss(inputs, targets, alpha=0.25, gamma=1.0, reduction="mean")
+        self.assertTrue(torch.allclose(got, want))
+
+    def test_gamma_zero_without_alpha_is_bce(self):
+        inputs = torch.randn(10, 2)
+        targets = torch.randint(0, 2, (10, 2)).float()
+        got = FocalLoss(alpha=-1, gamma=0.0)(inputs, targets)
+        self.assertTrue(
+            torch.allclose(got, F.binary_cross_entropy_with_logits(inputs, targets))
+        )
+
+    def test_invalid_parameters_raise(self):
+        with self.assertRaises(ValueError):
+            FocalLoss(gamma=-1.0)
+        with self.assertRaises(ValueError):
+            FocalLoss(alpha=1.5)
+
 
 if __name__ == "__main__":
     unittest.main()

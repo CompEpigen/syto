@@ -40,3 +40,82 @@ class TestMethylBertRequiredFitColumns(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class _StopAfterPrep(Exception):
+    pass
+
+
+class TestMethylBertBinaryMode(unittest.TestCase):
+    """Two classes means "on-target vs not" only for hard labels."""
+
+    def _is_binary_for(self, soft_labels, binary_on_target=None):
+        import pandas as pd
+        from syto.classification.classifiers.methylbert import MethylBert
+
+        clf = MethylBert.__new__(MethylBert)
+        clf.num_labels, clf.soft_labels, clf.seq_len = 2, soft_labels, 150
+        if binary_on_target is not None:
+            clf.binary_on_target = binary_on_target
+        with patch(
+            "syto.classification.classifiers.methylbert.prepare_methylbert_list",
+            side_effect=_StopAfterPrep,
+        ) as prep:
+            with self.assertRaises(_StopAfterPrep):
+                MethylBert.fit_classificaton.__wrapped__(
+                    clf, train_df=pd.DataFrame(), track_with_mlflow=False
+                )
+        return prep.call_args.kwargs["is_binary"]
+
+    def test_two_class_soft_labels_are_not_binarized(self):
+        self.assertFalse(self._is_binary_for(soft_labels=True))
+
+    def test_two_class_hard_labels_keep_binary_mode(self):
+        self.assertTrue(self._is_binary_for(soft_labels=False))
+        self.assertTrue(self._is_binary_for(soft_labels=False, binary_on_target=True))
+
+    def test_binary_on_target_false_trains_on_the_label_itself(self):
+        self.assertFalse(self._is_binary_for(soft_labels=False, binary_on_target=False))
+
+    def test_plain_two_class_labels_reach_the_chunks(self):
+        import pandas as pd
+        from syto.classification.classifiers.methylbert import prepare_methylbert_list
+
+        df = pd.DataFrame(
+            {
+                "input_ids": ["ACGTACGTAC"],
+                "methylation_ids": ["2120222122"],
+                "label": [1],
+                "original_label": [1],
+                "dmr_label": [5],
+                "dmr_ctype_label": [0],
+            }
+        )
+        rows = prepare_methylbert_list(df, "dmr_label", is_binary=False)
+        self.assertEqual(rows[1][rows[0].index("ctype")], 1)
+
+    def test_load_forwards_binary_on_target(self):
+        from syto.classification.classifiers.methylbert import MethylBert
+
+        with patch.object(MethylBert, "__init__", return_value=None) as init:
+            MethylBert.load("p", num_labels=2, binary_on_target=False)
+        self.assertFalse(init.call_args.kwargs["binary_on_target"])
+
+    def test_two_class_soft_labels_reach_the_chunks(self):
+        import pandas as pd
+        from syto.classification.classifiers.methylbert import prepare_methylbert_list
+
+        df = pd.DataFrame(
+            {
+                "input_ids": ["ACGTACGTAC"],
+                "methylation_ids": ["2120222122"],
+                "soft_label": [[0.3, 0.7]],
+                "original_label": [1],
+                "dmr_label": [5],
+                "dmr_ctype_label": [0],
+            }
+        )
+        rows = prepare_methylbert_list(df, "dmr_label", soft_labels=True)
+        header = rows[0]
+        self.assertEqual(rows[1][header.index("ctype")], [0.3, 0.7])
+        self.assertEqual(rows[1][header.index("grg_label")], 5)

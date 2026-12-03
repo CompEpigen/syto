@@ -736,6 +736,42 @@ class TestDnabert2OnTargetMask(unittest.TestCase):
         self.assertEqual(list(batch["on_target_mask"]), [True, False])
 
 
+class _FakeBpeTokenizer(_FakeTokenizer):
+    """Multi-base tokens plus the special tokens DNABERT-2's BPE tokenizer adds."""
+
+    def __init__(self):
+        self.vocab = {"[PAD]": 0, "[CLS]": 1, "[SEP]": 2, "TG": 3, "TCA": 4, "CG": 5, "GA": 6}
+        self.all_special_ids = [0, 1, 2]
+
+
+class TestDnabert2MethylationTokenAlignment(unittest.TestCase):
+    def setUp(self):
+        frame = pd.DataFrame(
+            {"input_ids": ["TGTCACGGA"], "methylation_ids": ["222220222"], "label": [0]}
+        )
+        self.ds = DNABERT2FineTuneDataset(
+            data_path_or_list=frame,
+            tokenizer=_FakeBpeTokenizer(),
+            data_interface="pandas",
+            lazy_tokenization=True,
+        )
+
+    def test_cpg_call_lands_on_the_token_that_contains_it(self):
+        # [CLS] TG TCA CG GA [SEP]: the C of the CpG (read position 5) is in "CG".
+        # Counting "[CLS]" as 5 bases put it on "TG" instead.
+        states = self.ds.tokenize_methyl_sequences(
+            torch.tensor([1, 3, 4, 5, 6, 2]), "222220222"
+        )
+        self.assertEqual(states, [2, 2, 2, 0, 2, 2])
+
+    def test_special_tokens_consume_no_calls(self):
+        # A CpG in the first bases must stay on its token, not move onto [CLS].
+        states = self.ds.tokenize_methyl_sequences(
+            torch.tensor([1, 5, 6, 2, 0]), "1222"
+        )
+        self.assertEqual(states, [2, 1, 2, 2, 2])
+
+
 class TestDnabert2ExtractSignalMask(unittest.TestCase):
     def test_returns_bool_array_from_dataset(self):
         ds = SimpleNamespace(on_target_mask=np.array([1, 0, 1]))

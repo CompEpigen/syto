@@ -621,6 +621,40 @@ class TestSubstitutionStrategyPriorImputation(unittest.TestCase):
         self.assertAlmostEqual(existing["prediction_1_wavg"], 0.25)
 
 
+class TestPriorImputationCustomGrgColumn(unittest.TestCase):
+    """Prior lookup must key on the configured GR column, not dmr_ctype_label."""
+
+    def test_imputes_missing_group_of_custom_column(self):
+        df = pd.DataFrame(
+            {
+                "dmr_group_label": [0, 2],
+                "prediction_0_wavg": [0.9, 0.1],
+                "prediction_1_wavg": [0.1, 0.9],
+                "n_reads": [5, 5],
+                "total_weight": [5.0, 5.0],
+            }
+        )
+        prior = pd.DataFrame(
+            {
+                "dmr_group_label": [0, 1, 2],
+                "prediction_0_wavg": [0.5, 0.35, 0.5],
+                "prediction_1_wavg": [0.5, 0.65, 0.5],
+            }
+        )
+        result = fill_in_missing_gr_groups(
+            df=df,
+            expected_grg_ids=[0, 1, 2],
+            grg_label_column="dmr_group_label",
+            n_classes=2,
+            substitution_strategy="prior_imputation",
+            uniform_prior=prior,
+        )
+        self.assertEqual(result["dmr_group_label"].tolist(), [0, 1, 2])
+        self.assertAlmostEqual(result.loc[1, "prediction_0_wavg"], 0.35)
+        self.assertAlmostEqual(result.loc[1, "prediction_1_wavg"], 0.65)
+        self.assertAlmostEqual(result.loc[0, "prediction_0_wavg"], 0.9)
+
+
 class TestSubstitutionStrategyValidation(unittest.TestCase):
     """Verify error handling for invalid configurations."""
 

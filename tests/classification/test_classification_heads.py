@@ -1,3 +1,4 @@
+import math
 import unittest
 from types import SimpleNamespace
 
@@ -5,6 +6,7 @@ import torch
 
 from syto.classification.classification_heads import (
     GRGAttentionClassificationHead,
+    prior_init_biases,
 )
 
 
@@ -179,3 +181,46 @@ class TestGRGAttentionClassificationHead(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class TestPriorInitBiases(unittest.TestCase):
+    """focal_init must start P(background) at 1 - prior under the loss in use."""
+
+    def test_softmax_losses_start_at_the_prior(self):
+        for loss in ("ce", "cwce"):
+            with self.subTest(loss=loss):
+                b = prior_init_biases(4, bg_index=0, prior_prob=0.1, loss=loss)
+                p = torch.softmax(b, dim=0)
+                self.assertAlmostEqual(p[0].item(), 0.9, places=6)
+                self.assertTrue(torch.allclose(p[1:], torch.full((3,), 0.1 / 3)))
+
+    def test_sigmoid_losses_start_every_output_at_its_prior(self):
+        for loss in ("bce", "focal_bce"):
+            with self.subTest(loss=loss):
+                b = prior_init_biases(3, bg_index=1, prior_prob=0.08, loss=loss)
+                p = torch.sigmoid(b)
+                self.assertAlmostEqual(p[1].item(), 0.92, places=6)
+                self.assertTrue(torch.allclose(p[[0, 2]], torch.full((2,), 0.04)))
+
+    def test_two_class_sigmoid_matches_the_paper(self):
+        """One foreground class: bias -log((1 - pi) / pi), not 0 (sigmoid 0.5)."""
+        b = prior_init_biases(2, bg_index=0, prior_prob=0.01, loss="focal_bce")
+        self.assertAlmostEqual(b[1].item(), -math.log(0.99 / 0.01), places=5)
+        self.assertAlmostEqual(b[0].item(), math.log(0.99 / 0.01), places=5)
+
+    def test_single_output_is_the_foreground(self):
+        b = prior_init_biases(1, bg_index=0, prior_prob=0.01, loss="bce")
+        self.assertAlmostEqual(torch.sigmoid(b)[0].item(), 0.01, places=6)
+
+    def test_invalid_arguments_raise(self):
+        with self.assertRaises(ValueError):
+            prior_init_biases(2, bg_index=0, prior_prob=1.0, loss="ce")
+        with self.assertRaises(ValueError):
+            prior_init_biases(2, bg_index=2, prior_prob=0.1, loss="ce")
+
+    def test_head_applies_the_biases_for_its_loss(self):
+        config = build_test_config(num_labels=2)
+        config.focal_init, config.bg_class_index = True, 0
+        config.focal_prior_prob, config.loss = 0.08, "focal_bce"
+        head = GRGAttentionClassificationHead(config)
+        expected = prior_init_biases(2, 0, 0.08, "focal_bce")
+        self.assertTrue(torch.allclose(head.classifier[-1].bias.data, expected))

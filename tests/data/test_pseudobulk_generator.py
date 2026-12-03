@@ -375,6 +375,14 @@ class TestBuildTargetColumns(unittest.TestCase):
         self.assertIn("prediction_4_wavg", cols)
         self.assertNotIn("prediction_5_wavg", cols)
 
+    def test_custom_grg_column_is_kept(self):
+        """Aggregated rows are keyed by the GR column, whatever its name."""
+        cols = build_target_columns(2, grg_label_column="dmr_group_label")
+        self.assertEqual(cols[0], "dmr_group_label")
+        self.assertEqual(len(cols), len(set(cols)))
+        default = build_target_columns(2)
+        self.assertEqual(default.count("dmr_ctype_label"), 1)
+
 
 class TestReproducibilityFromStoredData(unittest.TestCase):
     """Tests verifying that stored data can reproduce aggregated features.
