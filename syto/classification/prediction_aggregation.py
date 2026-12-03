@@ -207,7 +207,7 @@ def fill_in_missing_gr_groups(
     # ── Apply substitution strategy ─────────────────────────────────────
     if substitution_strategy in ("prior_blending", "prior_imputation"):
         df = _apply_prior_substitution(
-            df, uniform_prior, substitution_strategy, prior_weight
+            df, uniform_prior, substitution_strategy, prior_weight, grg_label_column
         )
 
     return df
@@ -218,6 +218,7 @@ def _apply_prior_substitution(
     uniform_prior: pd.DataFrame,
     strategy: str,
     prior_weight: float,
+    grg_label_column: str = "dmr_ctype_label",
 ) -> pd.DataFrame:
     """Apply prior-based substitution to prediction columns.
 
@@ -226,11 +227,13 @@ def _apply_prior_substitution(
     df : pd.DataFrame
         GR-aggregated DataFrame (with synthetic rows already inserted).
     uniform_prior : pd.DataFrame
-        Uniform prior matrix keyed by ``dmr_ctype_label``.
+        Uniform prior matrix keyed by ``grg_label_column``.
     strategy : str
         ``"prior_blending"`` or ``"prior_imputation"``.
     prior_weight : float
         Weight of the prior in the blending formula.
+    grg_label_column : str
+        GR-group column shared by ``df`` and ``uniform_prior``.
     """
     # Identify prediction columns present in both df and prior
     pred_cols = [
@@ -248,8 +251,8 @@ def _apply_prior_substitution(
             "DataFrame and the uniform prior."
         )
 
-    # Build a lookup from dmr_ctype_label -> prior row values
-    prior_indexed = uniform_prior.set_index("dmr_ctype_label")
+    # Build a lookup from GR group -> prior row values
+    prior_indexed = uniform_prior.set_index(grg_label_column)
 
     if strategy == "prior_blending":
         # Blend every row:  (n / (n + w)) * observed + (w / (n + w)) * prior
@@ -258,7 +261,7 @@ def _apply_prior_substitution(
 
         for col in prior_cols:
             prior_values = (
-                df["dmr_ctype_label"]
+                df[grg_label_column]
                 .map(
                     prior_indexed[col]
                     if col in prior_indexed.columns
@@ -274,7 +277,7 @@ def _apply_prior_substitution(
         zero_mask = df["n_reads"] == 0
         if zero_mask.any():
             for col in prior_cols:
-                prior_values = df.loc[zero_mask, "dmr_ctype_label"].map(
+                prior_values = df.loc[zero_mask, grg_label_column].map(
                     prior_indexed[col]
                     if col in prior_indexed.columns
                     else pd.Series(dtype=float)
