@@ -150,9 +150,30 @@ def sigmoid_focal_loss(
 
 
 class FocalLoss(_Loss):
+    """Sigmoid focal loss (Lin et al. 2017) over every output column.
 
-    def __init__(self, size_average=None, reduce=None, reduction: str = "mean") -> None:
+    ``alpha`` weights elements whose target is 1 (``1 - alpha`` those whose
+    target is 0); ``alpha < 0`` disables the weighting. ``gamma`` is the
+    focusing exponent (0 gives plain BCE).
+    """
+
+    def __init__(
+        self,
+        size_average=None,
+        reduce=None,
+        reduction: str = "mean",
+        alpha: float = 0.1,
+        gamma: float = 2.0,
+    ) -> None:
         super().__init__(size_average, reduce, reduction)
+        if gamma < 0:
+            raise ValueError(f"gamma must be >= 0, got {gamma}")
+        if alpha > 1:
+            raise ValueError(f"alpha must be <= 1 (or < 0 to disable), got {alpha}")
+        self.alpha = alpha
+        self.gamma = gamma
 
     def forward(self, input: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
-        return sigmoid_focal_loss(input, target, reduction=self.reduction)
+        return sigmoid_focal_loss(
+            input, target, alpha=self.alpha, gamma=self.gamma, reduction=self.reduction
+        )
