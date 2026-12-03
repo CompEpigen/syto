@@ -471,7 +471,10 @@ class MethylBertEmbeddedGRG(ReadWeightedLossMixin, BertPreTrainedModel):
             return nn.BCEWithLogitsLoss()
         elif self.loss == "focal_bce":
             _module_logger.info("Focal loss assigned")
-            return FocalLoss()
+            return FocalLoss(
+                alpha=getattr(self.config, "focal_alpha", 0.1),
+                gamma=getattr(self.config, "focal_gamma", 2.0),
+            )
         elif self.loss == "ce":
             _module_logger.info("Cross Entropy loss assigned (multi-class)")
             return nn.CrossEntropyLoss()
@@ -691,6 +694,9 @@ class MethylBert(AbstractReadClassifier):
         focal_init: bool = False,
         bg_class_index: int = 0,
         focal_prior_prob: float = 0.01,
+        binary_on_target: bool = True,
+        focal_alpha: float = 0.1,
+        focal_gamma: float = 2.0,
     ):
         """
         Extended initialization with classifier implementation and soft label selection.
@@ -716,6 +722,18 @@ class MethylBert(AbstractReadClassifier):
                 Background class index used by the focal-loss bias initialization.
             focal_prior_prob: float
                 Prior probability used by the focal-loss bias initialization.
+            binary_on_target: bool
+                Only for num_labels=2 with hard labels. True (default): the
+                target is whether the read's ``label`` equals its GR-group
+                label (one-vs-rest on-target detection). False: the target is
+                ``label`` itself, a plain two-class problem.
+            focal_alpha: float
+                "focal_bce" weight of target-1 elements (1 - alpha for target-0
+                ones); negative disables it. With one-hot targets every read
+                has one target-1 column, so alpha weights the true-class column
+                against the others and does not balance classes.
+            focal_gamma: float
+                "focal_bce" focusing exponent; 0 is plain BCE.
         """
         self.output_dir = output_dir
         self.lazy_tokenization = lazy_tokenization
@@ -724,6 +742,7 @@ class MethylBert(AbstractReadClassifier):
         self.soft_labels = soft_labels
         self.num_labels = num_labels
         self.num_grg_labels = num_grg_labels
+        self.binary_on_target = binary_on_target
 
         # Validate classifier implementation
         if classifier_implementation not in ["vanilla", "grg_attention_based"]:
@@ -743,6 +762,8 @@ class MethylBert(AbstractReadClassifier):
         config.focal_init = focal_init
         config.bg_class_index = bg_class_index
         config.focal_prior_prob = focal_prior_prob
+        config.focal_alpha = focal_alpha
+        config.focal_gamma = focal_gamma
 
         # Validate loss type based on num_labels
         if num_labels == 1 and loss not in ["bce"]:
@@ -1078,8 +1099,19 @@ class MethylBert(AbstractReadClassifier):
             focal_init=kwargs.get("focal_init", False),
             bg_class_index=kwargs.get("bg_class_index", 0),
             focal_prior_prob=kwargs.get("focal_prior_prob", 0.01),
+            binary_on_target=kwargs.get("binary_on_target", True),
+            focal_alpha=kwargs.get("focal_alpha", 0.1),
+            focal_gamma=kwargs.get("focal_gamma", 2.0),
         )
         return instance
+
+    def _on_target_binary_labels(self) -> bool:
+        """Whether hard 2-class targets are on-target indicators (see binary_on_target)."""
+        return (
+            self.num_labels == 2
+            and not self.soft_labels
+            and getattr(self, "binary_on_target", True)
+        )
 
     def predict_split(self, split_df: pd.DataFrame, **kwargs) -> pd.DataFrame:
         """Run MethylBERT prediction on a single split.
@@ -1110,7 +1142,7 @@ class MethylBert(AbstractReadClassifier):
             seq_length=self.seq_len,
             stride=int(self.seq_len / 2),
             soft_labels=self.soft_labels,
-            is_binary=True if self.num_labels == 2 else False,
+            is_binary=self._on_target_binary_labels(),
             # Pure inference: the split need not carry a ground-truth label, and
             # the label would be unused anyway. Excluding it also keeps the
             # Trainer's compute_metrics from scoring against a fabricated class.
@@ -1179,7 +1211,7 @@ class MethylBert(AbstractReadClassifier):
             seq_length=self.seq_len,
             stride=int(self.seq_len / 2),
             soft_labels=self.soft_labels,
-            is_binary=True if self.num_labels == 2 else False,
+            is_binary=self._on_target_binary_labels(),
             read_count_column=(
                 READ_COUNT_COLUMN if READ_COUNT_COLUMN in train_df_renamed.columns else None
             ),
@@ -1206,7 +1238,7 @@ class MethylBert(AbstractReadClassifier):
                 seq_length=self.seq_len,
                 stride=int(self.seq_len / 2),
                 soft_labels=self.soft_labels,
-                is_binary=True if self.num_labels == 2 else False,
+                is_binary=self._on_target_binary_labels(),
                 read_count_column=(
                     READ_COUNT_COLUMN if READ_COUNT_COLUMN in val_df_renamed.columns else None
                 ),
