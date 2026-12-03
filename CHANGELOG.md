@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-03
+
+### Fixed
+
+- `EpigenDnabert2.predict_split` applied the softmax twice: `predict()`
+  already returns probabilities. A binary model's probabilities were squeezed
+  into [0.27, 0.73]; read rankings and accuracy were unaffected, but anything
+  using the probability values (deconvolution, sample means, losses) was not.
+  Training-time evaluation was not affected.
+- `EpigenDnabert2` predicts on data without a label column, such as plasma
+  samples: the items then carry no labels, as with MethylBERT. Before, this
+  raised a `KeyError`.
+- `EpigenDnabert2.load` accepts the directory a model was saved to (a run's
+  `final/` or a `checkpoint-N` dir) as well as its `model.safetensors`, as the
+  inference scripts pass the directory.
+
 ## [1.5.0] - 2026-12-03
 
 ### Added

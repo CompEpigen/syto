@@ -208,18 +208,17 @@ class DNABERT2FineTuneDataset(ReadCountDatasetMixin, Dataset):
                 raise ValueError(
                     f"No recognized Methylation sequence column found. Expected one of: {COLUMN_ALIASES['methylation_ids']}"
                 )
-            dna, methylation, labels = (
-                data[dna_col],
-                data[meth_col],
-                data[label_col],
-            )
+            dna, methylation = data[dna_col], data[meth_col]
+            # No label column (prediction-only data, e.g. plasma samples): items
+            # carry no `labels`, so the Trainer computes no loss or metrics.
+            labels = data[label_col] if label_col is not None else None
             if self.include_grg_ids:
                 if self.grg_label_column is None:
                     raise ValueError(
                         "grg_label_column must not be none if include_grg_ids is set to True"
                     )
                 self.grg_ids = data[self.grg_label_column]
-            self.labels = labels.to_list()
+            self.labels = labels.to_list() if labels is not None else None
             self.cpg_methylation = methylation.to_list()
             texts = dna.to_list()
             if read_count_column is not None:
@@ -1263,16 +1262,10 @@ class EpigenDnabert2(AbstractReadClassifier):
         prediction_output = self.predict(
             dataset, batch_size=kwargs.get("batch_size", None)
         )
+        # Already probabilities: predict()'s Trainer applies the softmax
+        # (preprocess_logits_for_prediction). A second softmax would squeeze a
+        # binary model's P(T) into [0.27, 0.73].
         probabilities = prediction_output.predictions
-
-        # Apply softmax or sigmoid
-        if self.num_labels == 1:
-            probabilities = 1 / (1 + np.exp(-probabilities))
-        else:
-            exp_preds = np.exp(
-                probabilities - np.max(probabilities, axis=1, keepdims=True)
-            )
-            probabilities = exp_preds / np.sum(exp_preds, axis=1, keepdims=True)
 
         pred_cols = [f"prediction_{i}" for i in range(self.num_labels)]
         pred_df = pd.DataFrame(probabilities, columns=pred_cols)
@@ -1285,8 +1278,14 @@ class EpigenDnabert2(AbstractReadClassifier):
 
     @classmethod
     def load(cls, path: Union[str, Path, None] = None, **kwargs) -> "EpigenDnabert2":
-        """Load EpigenDnabert2 from a checkpoint, or build a fresh instance if path is None."""
+        """Load EpigenDnabert2 from a checkpoint, or build a fresh instance if path is None.
+
+        ``path`` is the ``model.safetensors`` file or the directory ``save()``
+        wrote it to (a run's ``final/`` or a ``checkpoint-N`` dir).
+        """
         warn_if_cpu(_module_logger)
+        if path is not None and Path(path).is_dir():
+            path = Path(path) / "model.safetensors"
         classifier_head_implementation = kwargs.get(
             "classifier_head_implementation", "grg_attention_based"
         )

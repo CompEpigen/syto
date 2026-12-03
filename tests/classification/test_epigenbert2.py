@@ -669,6 +669,42 @@ class _FakeTokenizer:
         }
 
 
+class TestEpigenDnabert2LoadPath(unittest.TestCase):
+    """load() takes the weights file or the directory save() wrote it to."""
+
+    def _loaded_path(self, path):
+        with patch.object(EpigenDnabert2, "__init__", return_value=None) as init:
+            EpigenDnabert2.load(path, num_grg_labels=100)
+        return init.call_args.kwargs["fine_tuned_model_path"]
+
+    def test_directory_resolves_to_model_safetensors(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(self._loaded_path(d), os.path.join(d, "model.safetensors"))
+
+    def test_file_path_is_kept(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, "model.safetensors")
+            open(f, "wb").close()
+            self.assertEqual(self._loaded_path(f), f)
+
+
+class TestEpigenDnabert2PredictSplit(unittest.TestCase):
+    def test_returns_predict_probabilities_unchanged(self):
+        # predict() already applies the softmax; predict_split must not repeat it
+        probs = np.array([[0.995, 0.005], [0.2, 0.8]], dtype=np.float32)
+        clf = EpigenDnabert2.__new__(EpigenDnabert2)
+        clf.tokenizer, clf.num_labels = _FakeTokenizer(), 2
+        clf.num_grg_labels, clf.soft_labels = None, False
+        clf.predict = MagicMock(return_value=SimpleNamespace(predictions=probs))
+        frame = pd.DataFrame(
+            {"input_ids": ["ACGT", "ACGT"], "methylation_ids": ["2222", "2222"]}
+        )
+        out = clf.predict_split(frame)
+        np.testing.assert_allclose(
+            out[["prediction_0", "prediction_1"]].to_numpy(), probs
+        )
+
+
 class TestDnabert2OnTargetMask(unittest.TestCase):
     def _frame(self, original_labels, dmr_labels):
         return pd.DataFrame(
@@ -701,6 +737,24 @@ class TestDnabert2OnTargetMask(unittest.TestCase):
             grg_label_column="dmr_ctype_label",
         )
         self.assertIsNone(ds.on_target_mask)
+
+    def test_prediction_only_frame_without_label_column(self):
+        # e.g. plasma samples: no `label`/`soft_label`, so items carry no labels
+        for soft_labels in (False, True):
+            frame = self._frame([0, 1], [0, 1]).drop(
+                columns=["label", "original_label"]
+            )
+            ds = DNABERT2FineTuneDataset(
+                data_path_or_list=frame,
+                tokenizer=_FakeTokenizer(),
+                data_interface="pandas",
+                lazy_tokenization=True,
+                grg_label_column="dmr_ctype_label",
+                soft_labels=soft_labels,
+            )
+            ds.cpg_methylation = None  # skip methylation tokenization in getitem
+            self.assertIsNone(ds.labels)
+            self.assertNotIn("labels", ds[0])
 
     def test_getitem_includes_on_target_mask(self):
         ds = DNABERT2FineTuneDataset(
