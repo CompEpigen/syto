@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-03
+
+### Added
+
+- Pseudobulk generation supports GR groups that are not one per cell type,
+  such as many-to-many DMR groups. `gr_groups` in the pseudobulk config gives
+  the groups as a list of names (index = position) or as a count (names are
+  the indices); without it, there is one group per cell type, as before. The
+  class and GR-group label columns are kept even when they are not the Loyfer
+  defaults.
+- `focal_alpha` and `focal_gamma` set the `focal_bce` loss parameters for
+  MethylBERT (defaults 0.1 and 2.0, as before). `FocalLoss` takes `alpha` and
+  `gamma` and validates them.
+- `binary_on_target` for MethylBERT with two hard-label classes. True (the
+  default, as before): the target is whether a read's `label` equals its
+  GR-group label. False: the target is `label` itself, a plain two-class
+  problem.
+
+### Changed
+
+- `EpigenDnabert2` now uses PyTorch attention by default (`use_triton=False`).
+  DNABERT-2's Triton flash attention gave wrong gradients (triton 3.3.1, RTX
+  4080) and training collapsed to a constant prediction.
+
+### Fixed
+
+- `focal_init` sets the final-layer biases to match the loss. With sigmoid
+  losses (`bce`, `focal_bce`) each output now gets the logit of its own target
+  probability; before, the softmax biases left every foreground sigmoid at
+  0.5. A single-output binary model starts at `focal_prior_prob`.
+- DNABERT-2 methylation tokens were shifted: special tokens such as `[CLS]`
+  were counted as covering 5 bases, so every later token got the methylation
+  calls of the bases to its right. Special tokens now cover no bases.
+- Prior substitution of missing GR groups (`prior_blending`,
+  `prior_imputation`) and the default pseudobulk output columns use the
+  configured GR-group label column instead of always `dmr_ctype_label`.
+
 ## [1.4.0] - 2026-11-05
 
 ### Added
@@ -272,7 +309,8 @@ First tagged release (as methyldl).
 - Bootstrap confidence intervals.
 - End-to-end inference integration.
 
-[Unreleased]: https://github.com/CompEpigen/syto/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/CompEpigen/syto/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/CompEpigen/syto/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/CompEpigen/syto/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/CompEpigen/syto/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/CompEpigen/syto/compare/v1.1.0...v1.2.0
