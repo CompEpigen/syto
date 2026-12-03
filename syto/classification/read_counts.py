@@ -98,9 +98,7 @@ class CountWeightedBalancedBatchSampler(Sampler):
     per epoch. Batches are always full.
     """
 
-    def __init__(
-        self, signal_mask, counts, batch_size, bg_ratio=0.3, num_samples=None
-    ):
+    def __init__(self, signal_mask, counts, batch_size, bg_ratio=0.3, num_samples=None):
         mask = np.asarray(signal_mask, dtype=bool)
         counts = _validated_counts(counts)
         if len(mask) != len(counts):

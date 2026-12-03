@@ -1213,7 +1213,9 @@ class MethylBert(AbstractReadClassifier):
             soft_labels=self.soft_labels,
             is_binary=self._on_target_binary_labels(),
             read_count_column=(
-                READ_COUNT_COLUMN if READ_COUNT_COLUMN in train_df_renamed.columns else None
+                READ_COUNT_COLUMN
+                if READ_COUNT_COLUMN in train_df_renamed.columns
+                else None
             ),
         )
         train_dataset = MethylBertFinetuneDataset(
@@ -1240,7 +1242,9 @@ class MethylBert(AbstractReadClassifier):
                 soft_labels=self.soft_labels,
                 is_binary=self._on_target_binary_labels(),
                 read_count_column=(
-                    READ_COUNT_COLUMN if READ_COUNT_COLUMN in val_df_renamed.columns else None
+                    READ_COUNT_COLUMN
+                    if READ_COUNT_COLUMN in val_df_renamed.columns
+                    else None
                 ),
             )
             val_dataset = MethylBertFinetuneDataset(

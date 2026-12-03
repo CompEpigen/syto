@@ -155,7 +155,8 @@ class PseudoBulkPipeline:
         # One frame per source split; splits sampling the same source (e.g.
         # test_1000, test_2000 from test) share it.
         splits_data = {
-            split: splits_data[source] for split, source in self._source_splits().items()
+            split: splits_data[source]
+            for split, source in self._source_splits().items()
         }
 
         # Load target proportions
@@ -225,9 +226,7 @@ class PseudoBulkPipeline:
         from syto.data.pseudobulk_store import open_pseudobulk_store
 
         split = source.get("split", "train")
-        self.logger.info(
-            "  Substitution prior: split %r of %s", split, source["path"]
-        )
+        self.logger.info("  Substitution prior: split %r of %s", split, source["path"])
         reader = open_pseudobulk_store(source["path"], logger=self.logger)
         return reader.read_uniform_prior(split)
 
@@ -483,7 +482,11 @@ class PseudoBulkPipeline:
             raise ValueError(
                 f"gr_groups must be a list of group names or a count, got {gr_groups!r}"
             )
-        names = [str(i) for i in range(gr_groups)] if isinstance(gr_groups, int) else gr_groups
+        names = (
+            [str(i) for i in range(gr_groups)]
+            if isinstance(gr_groups, int)
+            else gr_groups
+        )
         if not names or len(set(map(str, names))) != len(names):
             raise ValueError(f"gr_groups must name distinct groups, got {gr_groups!r}")
         return {str(name): i for i, name in enumerate(names)}

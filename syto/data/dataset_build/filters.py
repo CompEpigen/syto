@@ -34,9 +34,7 @@ def subset_label_remap(source_labels: dict, target_labels: dict) -> dict:
     """
     codes = sorted(int(k) for k in target_labels)
     if codes != list(range(len(codes))):
-        raise ValueError(
-            f"Label codes must be 0..{len(codes) - 1}, got {codes}"
-        )
+        raise ValueError(f"Label codes must be 0..{len(codes) - 1}, got {codes}")
     source_code = {name: int(code) for code, name in source_labels.items()}
     missing = sorted(set(target_labels.values()) - set(source_code))
     if missing:

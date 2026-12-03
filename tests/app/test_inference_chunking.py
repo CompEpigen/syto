@@ -979,7 +979,9 @@ class TestSytoAtlasCellTypes(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         atlas = build_atlas_frame()
-        others = [c for c in UXMMethylationAtlas.EXPECTED_CTYPE_COLUMNS if c not in TARGETS]
+        others = [
+            c for c in UXMMethylationAtlas.EXPECTED_CTYPE_COLUMNS if c not in TARGETS
+        ]
         atlas = atlas.drop(columns=others)
         self.atlas_path = self.tmp / "atlas.hg38.tsv"
         atlas.to_csv(self.atlas_path, sep="\t", index=False)

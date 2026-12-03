@@ -242,7 +242,9 @@ class TestFocalLoss(unittest.TestCase):
         inputs = torch.randn(10, 2)
         targets = torch.randint(0, 2, (10, 2)).float()
         got = FocalLoss(alpha=0.25, gamma=1.0)(inputs, targets)
-        want = sigmoid_focal_loss(inputs, targets, alpha=0.25, gamma=1.0, reduction="mean")
+        want = sigmoid_focal_loss(
+            inputs, targets, alpha=0.25, gamma=1.0, reduction="mean"
+        )
         self.assertTrue(torch.allclose(got, want))
 
     def test_gamma_zero_without_alpha_is_bce(self):

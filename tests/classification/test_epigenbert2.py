@@ -740,7 +740,15 @@ class _FakeBpeTokenizer(_FakeTokenizer):
     """Multi-base tokens plus the special tokens DNABERT-2's BPE tokenizer adds."""
 
     def __init__(self):
-        self.vocab = {"[PAD]": 0, "[CLS]": 1, "[SEP]": 2, "TG": 3, "TCA": 4, "CG": 5, "GA": 6}
+        self.vocab = {
+            "[PAD]": 0,
+            "[CLS]": 1,
+            "[SEP]": 2,
+            "TG": 3,
+            "TCA": 4,
+            "CG": 5,
+            "GA": 6,
+        }
         self.all_special_ids = [0, 1, 2]
 
 

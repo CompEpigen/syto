@@ -182,6 +182,7 @@ class TestGRGAttentionClassificationHead(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
+
 class TestPriorInitBiases(unittest.TestCase):
     """focal_init must start P(background) at 1 - prior under the loss in use."""
 

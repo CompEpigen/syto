@@ -232,7 +232,9 @@ class PseudobulkGenerator:
         if isinstance(n_reads_to_sample, dict):
             missing = set(target_proportions_per_split) - set(n_reads_to_sample)
             if missing:
-                raise ValueError(f"n_reads_to_sample has no entry for {sorted(missing)}")
+                raise ValueError(
+                    f"n_reads_to_sample has no entry for {sorted(missing)}"
+                )
             self.n_reads_per_split = {s: int(n) for s, n in n_reads_to_sample.items()}
         else:
             self.n_reads_per_split = {
@@ -347,9 +349,9 @@ class PseudobulkGenerator:
         for split_name, df in self.splits_df.items():
             source = self._first_split_sharing_frame(split_name)
             if source != split_name:
-                self._numpy_arrays_per_split[split_name] = (
-                    self._numpy_arrays_per_split[source]
-                )
+                self._numpy_arrays_per_split[split_name] = self._numpy_arrays_per_split[
+                    source
+                ]
                 continue
             arrays = {
                 "gr_group_idx_array": df[self.grg_label_column].values.astype(np.int64),
@@ -447,7 +449,9 @@ class PseudobulkGenerator:
             self.logger.info("Completed split: %s", split_name)
 
         # Consolidate all batches into the final store
-        self.logger.info("Consolidating batches into the %s store...", self.output_format)
+        self.logger.info(
+            "Consolidating batches into the %s store...", self.output_format
+        )
         if self.output_format == "columnar":
             from syto.data.pseudobulk_columnar import PseudobulkColumnarWriter
 

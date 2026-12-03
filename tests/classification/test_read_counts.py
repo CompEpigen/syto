@@ -57,9 +57,7 @@ class TestCountWeightedBalancedBatchSampler(unittest.TestCase):
         torch.manual_seed(0)
         draws = np.concatenate(list(self._sampler(num_samples=80_000)))
         freq = np.bincount(draws, minlength=4).astype(float)
-        np.testing.assert_allclose(
-            freq[:2] / freq[:2].sum(), [3 / 8, 5 / 8], atol=0.01
-        )
+        np.testing.assert_allclose(freq[:2] / freq[:2].sum(), [3 / 8, 5 / 8], atol=0.01)
         np.testing.assert_allclose(freq[2:] / freq[2:].sum(), [0.5, 0.5], atol=0.01)
 
     def test_seeded_torch_makes_batches_reproducible(self):
