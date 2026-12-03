@@ -5,6 +5,47 @@ import torch.nn.functional as F
 import math
 
 
+# Losses that score every output with its own sigmoid; the rest use a softmax.
+SIGMOID_LOSSES = ("bce", "focal_bce")
+
+
+def prior_init_biases(
+    num_labels: int, bg_index: int, prior_prob: float, loss: str
+) -> torch.Tensor:
+    """Final-layer biases that start the model at P(background) = 1 - prior_prob.
+
+    The foreground classes share ``prior_prob`` equally. The bias depends on
+    how the loss turns logits into probabilities:
+
+    * softmax losses (``ce``, ``cwce``): background bias
+      ``log((1 - prior_prob) / prior_prob * num_fg)``, all others 0.
+    * sigmoid losses (``bce``, ``focal_bce``): every output gets the logit of
+      its own target probability, ``log(p / (1 - p))``, as each is scored
+      independently (for one foreground class, the paper's
+      ``-log((1 - pi) / pi)``). The softmax biases would leave each
+      foreground sigmoid at 0.5.
+
+    With a single output (``num_labels == 1``, binary ``bce``) that output is
+    the foreground and starts at ``prior_prob``.
+    """
+    if not 0.0 < prior_prob < 1.0:
+        raise ValueError(f"focal_prior_prob must be in (0, 1), got {prior_prob}")
+    if num_labels == 1:
+        return torch.tensor([math.log(prior_prob / (1.0 - prior_prob))])
+    if not 0 <= bg_index < num_labels:
+        raise ValueError(f"bg_class_index {bg_index} outside 0..{num_labels - 1}")
+
+    num_fg = num_labels - 1
+    if loss in SIGMOID_LOSSES:
+        p_fg = prior_prob / num_fg
+        biases = torch.full((num_labels,), math.log(p_fg / (1.0 - p_fg)))
+        biases[bg_index] = math.log((1.0 - prior_prob) / prior_prob)
+    else:
+        biases = torch.zeros(num_labels)
+        biases[bg_index] = math.log((1.0 - prior_prob) / prior_prob * num_fg)
+    return biases
+
+
 class GRGAttentionClassificationHead(nn.Module):
     """
     Attention-based classifier that uses GRG information as contextual labels
@@ -46,23 +87,24 @@ class GRGAttentionClassificationHead(nn.Module):
             nn.Dropout(config.hidden_dropout_prob),
             nn.Linear(config.hidden_size // 2, self.num_labels),
         )
-        # Focal loss bias initialization
+        # Prior bias initialization (Lin et al. 2017, sec. 3.3)
         if getattr(config, "focal_init", False):
-            print(
-                "focal_init has been set to True. The biases for the final classification layer will be set such that p for target classes is focal_prior_prob/n_classes"
-            )
-            bg_index = getattr(config, "bg_class_index", 0)
-            prior_prob = getattr(config, "focal_prior_prob", 0.01)
-            num_fg = self.num_labels - 1
-
-            # bias so that softmax gives ~(1-prior_prob) to bg,
-            # ~prior_prob spread across foreground classes
-            bg_bias = math.log((1.0 - prior_prob) / prior_prob * num_fg)
-
             final_layer = self.classifier[-1]  # last nn.Linear
             nn.init.normal_(final_layer.weight, std=0.01)
-            nn.init.constant_(final_layer.bias, 0.0)
-            final_layer.bias.data[bg_index] = bg_bias
+            loss = getattr(config, "loss", "ce")
+            with torch.no_grad():
+                final_layer.bias.copy_(
+                    prior_init_biases(
+                        num_labels=self.num_labels,
+                        bg_index=getattr(config, "bg_class_index", 0),
+                        prior_prob=getattr(config, "focal_prior_prob", 0.01),
+                        loss=loss,
+                    )
+                )
+            print(
+                "focal_init: final-layer biases set so the model starts at "
+                f"P(background) = 1 - focal_prior_prob under its {loss!r} loss"
+            )
 
         # Scale factor for attention scores
         self.scale = config.hidden_size**-0.5
