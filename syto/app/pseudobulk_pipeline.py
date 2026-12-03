@@ -381,6 +381,10 @@ class PseudoBulkPipeline:
             "chr",
             "chromosome",
             "label",
+            # Generation groups reads by these two; keep them even when they
+            # are not the Loyfer defaults above (e.g. a DMR-group column).
+            self.class_label_column,
+            self.grg_label_column,
         ]
         if (
             "trimmed_start" in sample_df.columns
@@ -397,7 +401,9 @@ class PseudoBulkPipeline:
             base_cols.append(READ_COUNT_COLUMN)
 
         for split_name, df in splits_data.items():
-            keep_cols = [c for c in base_cols + pred_cols if c in df.columns]
+            keep_cols = [
+                c for c in dict.fromkeys(base_cols + pred_cols) if c in df.columns
+            ]
             splits_data[split_name] = df[keep_cols]
 
     def _build_metadata(
@@ -446,10 +452,7 @@ class PseudoBulkPipeline:
         # Build cell types mapping from labels_dict
         cell_types_mapping = {v: k for k, v in self.labels_dict.items()}
 
-        # Specific to Loyfer dataset: we build one GR group per ctype
-        gr_groups_mapping = {
-            f"{ctype}_grg": i for i, ctype in enumerate(cell_types_mapping.keys())
-        }
+        gr_groups_mapping = self._gr_groups_mapping(cell_types_mapping)
 
         # Get substitution method
         substitution_method = self.config["substitution_method"]
@@ -463,6 +466,27 @@ class PseudoBulkPipeline:
             substitution_method=substitution_method,
             grg_sampling_method=grg_sampling_method,
         )
+
+    def _gr_groups_mapping(self, cell_types_mapping: Dict[str, int]) -> Dict[str, int]:
+        """GR-group name -> index; the index is the value in ``grg_label_column``.
+
+        ``gr_groups`` in the config gives the groups when they are not one per
+        cell type: a list of names (index = position) or a count (names are
+        the indices). Without it, one group per cell type (Loyfer atlases).
+        The generator samples reads over exactly these groups, so the mapping
+        must cover every code in ``grg_label_column``.
+        """
+        gr_groups = self.config.get("gr_groups")
+        if gr_groups is None:
+            return {f"{ctype}_grg": i for i, ctype in enumerate(cell_types_mapping)}
+        if isinstance(gr_groups, bool) or not isinstance(gr_groups, (int, list)):
+            raise ValueError(
+                f"gr_groups must be a list of group names or a count, got {gr_groups!r}"
+            )
+        names = [str(i) for i in range(gr_groups)] if isinstance(gr_groups, int) else gr_groups
+        if not names or len(set(map(str, names))) != len(names):
+            raise ValueError(f"gr_groups must name distinct groups, got {gr_groups!r}")
+        return {str(name): i for i, name in enumerate(names)}
 
     # ═══════════════════════════════════════════════════════════════
     #  Data loading helpers
