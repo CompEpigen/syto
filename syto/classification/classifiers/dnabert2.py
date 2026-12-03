@@ -115,6 +115,7 @@ class DNABERT2FineTuneDataset(ReadCountDatasetMixin, Dataset):
         super(DNABERT2FineTuneDataset, self).__init__()
         self.tokenizer = tokenizer
         self.inversed_vocab = {y: x for (x, y) in tokenizer.vocab.items()}
+        self.special_token_ids = set(getattr(tokenizer, "all_special_ids", ()))
         self.cpg_methylation = None
         self.m6a_methylation = None
         self.lazy_tokenization = lazy_tokenization
@@ -267,8 +268,17 @@ class DNABERT2FineTuneDataset(ReadCountDatasetMixin, Dataset):
             self.texts = texts
 
     def tokenize_methyl_sequences(self, input_ids, methyl_seq):
+        """Per-base methylation calls -> one state per token (2 for special tokens).
+
+        Special tokens ([CLS], [SEP], ...) cover no bases of the read, so they get
+        length 0; counting their vocab strings ("[CLS]" = 5 characters) would shift
+        every later token onto the calls of the bases to its right.
+        """
         methyl_seq = [int(x) for x in methyl_seq]
-        token_lengths = [len(self.inversed_vocab[x]) for x in input_ids.tolist()]
+        token_lengths = [
+            0 if x in self.special_token_ids else len(self.inversed_vocab[x])
+            for x in input_ids.tolist()
+        ]
         token_breaks = np.cumsum(token_lengths)
         token_starts = np.insert(token_breaks[:-1], 0, 0)
         return [
@@ -799,7 +809,11 @@ class EpigenDnabert2(AbstractReadClassifier):
         use_cpg_methylation=True,
         use_m6a_methylation=False,
         trust_remote_code=True,
-        use_triton=True,
+        # Off by default: DNABERT-2's Triton flash attention gives wrong gradients
+        # with triton 3.3.1 on an RTX 4080 (cosine 0.30 to the fp32 PyTorch
+        # gradient, 20-45x too large in lower layers) and training collapses to
+        # a constant prediction; PyTorch attention matches fp32 (cosine 0.99 in bf16).
+        use_triton=False,
         training_args=None,
         num_grg_labels=None,
         soft_labels=False,
